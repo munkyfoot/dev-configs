@@ -91,6 +91,18 @@ class ConfigTests(ShellFixture):
         (self.work / "new").write_text("new")
         self.git_label("main*")
 
+    def test_git_markers_with_mixed_changes_and_unusual_paths(self):
+        self.init_repo()
+        path = self.work / "z [*] file\nwith a newline"
+        path.write_text("added\n")
+        self.git("add", "--", path.name)
+        self.git_label("main+")
+        (self.work / "tracked").write_text("modified\n")
+        self.git_label("main+*")  # Unstaged record before the staged one.
+        (self.work / "tracked").write_text("original\n")
+        path.write_text("edited after staging\n")
+        self.git_label("main+*")  # Both markers from one record.
+
     def test_git_detached_tag_and_hash(self):
         self.init_repo()
         self.git("tag", "v1.0")

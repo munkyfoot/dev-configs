@@ -182,6 +182,33 @@ class PromptRefreshTests(ShellFixture):
         terminal.send("\x1b[I")
         terminal.expect(" main* ")  # Focus refresh is independent too.
 
+    def test_vscode_defaults_to_focus_refresh_without_idle_work(self):
+        self.init_repo()
+        self.instrument_git()
+        terminal = self.start_terminal(env={"TERM_PROGRAM": "vscode"})
+        terminal.expect(" main ")
+        self.git("switch", "-qc", "other")
+        (self.work / "tracked").write_text("changed\n")
+        before = self.git_log.read_text()
+        self.assertEqual(terminal.read_for(1.3), "")
+        self.assertIn("\x1b[?1004h", terminal.output)
+        self.assertEqual(self.git_log.read_text(), before)
+        terminal.send("\x1b[I")
+        terminal.expect(" other* ")
+        calls = self.git_log.read_text()
+        self.assertNotIn("rev-parse", calls)
+        self.assertEqual(calls.count(" status "), 2, calls)
+
+    def test_vscode_allows_explicit_idle_refresh(self):
+        self.init_repo()
+        terminal = self.start_terminal(env={"TERM_PROGRAM": "vscode",
+                                            "DC_PROMPT_CLOCK_REFRESH": "1",
+                                            "DC_PROMPT_AUTO_REFRESH": "1"})
+        terminal.expect(" main ")
+        self.expect_clock_ticks(terminal)
+        self.git("switch", "-qc", "other")
+        terminal.expect(" other ")
+
     def test_clock_preserves_previous_command_exit_status(self):
         self.init_repo()
         terminal = self.start_terminal()

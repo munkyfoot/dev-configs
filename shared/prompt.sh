@@ -18,34 +18,30 @@ prompt_venv() {
 prompt_git() {
   [[ "${DC_PROMPT_GIT:-1}" != 0 ]] || return 1
   command -v git >/dev/null 2>&1 || return
-  local status_out branch oid staged="" dirty="" line tmp xy x y
+  local status_out branch oid staged="" dirty="" line
   # --no-optional-locks avoids taking index.lock behind the user's back; ahead/behind
   # counts and rename detection are not displayed, so skip that work. Untracked mode is
   # explicit so a status.showUntrackedFiles=no config cannot hide the "*" marker.
   status_out="$(git --no-optional-locks status --porcelain=2 --branch --no-ahead-behind \
     --no-renames --untracked-files=normal --ignore-submodules=dirty 2>/dev/null)" || return
 
+  # Read only the headers. Avoid a shell loop over every changed file.
   while IFS= read -r line; do
     case "$line" in
-      '# branch.head '*)
-        branch="${line#\# branch.head }"
-        ;;
-      '# branch.oid '*)
-        oid="${line#\# branch.oid }"
-        ;;
-      '1 '*|'2 '*|'u '*)
-        tmp="${line#? }"
-        xy="${tmp%% *}"
-        x="${xy%?}"
-        y="${xy#?}"
-        [[ "$x" != "." ]] && staged="+"
-        [[ "$y" != "." ]] && dirty="*"
-        ;;
-      '? '*)
-        dirty="*"
-        ;;
+      '# branch.head '*) branch="${line#\# branch.head }" ;;
+      '# branch.oid '*) oid="${line#\# branch.oid }" ;;
+      '# '*) ;;
+      *) break ;;
     esac
   done <<< "$status_out"
+
+  # Git quotes newlines in paths, so each newline starts a new record.
+  # Porcelain v2 uses "type XY" for tracked changes. A dot means unchanged
+  # in the index (X) or working tree (Y). A "? " record means untracked.
+  local staged_pattern=$'\n[12u] [^.]'
+  local dirty_pattern=$'\n([12u] .[^.]|[?] )'
+  [[ "$status_out" =~ $staged_pattern ]] && staged="+"
+  [[ "$status_out" =~ $dirty_pattern ]] && dirty="*"
 
   if [[ -z "$branch" || "$branch" == "(detached)" ]]; then
     branch="$(git --no-optional-locks describe --tags --exact-match 2>/dev/null)"

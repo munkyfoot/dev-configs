@@ -44,7 +44,9 @@ Clock checks observe changing timestamps while the shell is idle and verify that
 
 ## Manual smoke check
 
-Use a disposable Git repository with one committed file and no pending changes. Load the Zsh prompt in both terminals (and enable `set -g focus-events on` if using tmux):
+Use a disposable Git repository with one committed file and no pending changes. Load the Zsh prompt in both terminals (and enable `set -g focus-events on` if using tmux).
+
+In VS Code, leave one pane idle and switch branches in the other. The idle pane should keep its original time and branch until you focus it or press Enter. For the live refresh checks below, use another terminal or set both `DC_PROMPT_CLOCK_REFRESH=1` and `DC_PROMPT_AUTO_REFRESH=1` in VS Code.
 
 1. Open two panes or windows in the same Git working tree and leave one idle at its prompt, optionally with some text typed. The clock should advance each second without moving the cursor or changing the text.
 2. In the other, run `git switch -c smoke-test`. Within about a second the idle prompt should show `smoke-test` without pressing Enter, with the typed text intact.

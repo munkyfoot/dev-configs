@@ -9,6 +9,7 @@
 # - On the same tick, checks the repository's HEAD file and rebuilds when the
 #   branch changes (e.g. checkout in another pane).
 #   Set DC_PROMPT_AUTO_REFRESH=0 to disable. Neither uses TMOUT/TRAPALRM.
+# - Both idle features default to off in VS Code. Set either to 1 to opt in.
 # - Rebuilds (including +/* markers) when the terminal regains focus, if it
 #   supports focus reporting. Set DC_PROMPT_FOCUS_REFRESH=0 to disable.
 # Shared helpers
@@ -70,14 +71,16 @@ typeset -g _DC_PROMPT_HEAD_PATH="${_DC_PROMPT_HEAD_PATH:-}"
 typeset -g _DC_PROMPT_HEAD="${_DC_PROMPT_HEAD:-}"
 typeset -g _DC_PROMPT_TICK_FD="${_DC_PROMPT_TICK_FD:-}"
 typeset -g _DC_PROMPT_TICK_PID="${_DC_PROMPT_TICK_PID:-}"
+typeset -g _DC_PROMPT_IDLE_DEFAULT=1
+[[ ${TERM_PROGRAM:-} == vscode ]] && _DC_PROMPT_IDLE_DEFAULT=0
 
 _dc_prompt_auto_refresh_enabled() {
-	[[ ${DC_PROMPT_GIT:-1} != 0 && ${DC_PROMPT_AUTO_REFRESH:-1} != 0 && -o zle ]]
+	[[ ${DC_PROMPT_GIT:-1} != 0 && ${DC_PROMPT_AUTO_REFRESH:-$_DC_PROMPT_IDLE_DEFAULT} != 0 && -o zle ]]
 }
 
 # Clock redraws are independent of Git settings.
 _dc_prompt_clock_enabled() {
-	[[ ${DC_PROMPT_CLOCK_REFRESH:-1} != 0 && -o zle ]]
+	[[ ${DC_PROMPT_CLOCK_REFRESH:-$_DC_PROMPT_IDLE_DEFAULT} != 0 && -o zle ]]
 }
 
 # Succeeds if idle ticks have work: a clock redraw or a tracked HEAD.
