@@ -40,15 +40,14 @@ Install at least one of Bash or Zsh; use both to cover both sets of wrappers. Na
 
 `test_prompt_refresh.py` writes the focus sequences (`ESC[I`, `ESC[O`) directly into a pseudo-terminal and checks the shell's response: when reporting is turned on and off, the redrawn prompt, preserved command line, and how often Git runs. It does not exercise a real terminal emulator, so whether a particular app or tmux actually delivers focus events has to be checked by hand.
 
-Clock checks observe changing timestamps while the shell is idle and verify that no extra Git calls occur. They cover preserved text, cursor position and exit status, ticking outside repositories and with Git disabled, and independent clock/branch opt-outs. Lifecycle tests check that the shared ticker stops for commands, variable editors and shell exit.
+The tests verify that an external branch change produces no redraw or Git call while the prompt is idle. They check that focus updates the time and Git information, that commands and Enter refresh the prompt even with focus reporting disabled, and that existing widgets, key bindings, and exit status are preserved.
 
 ## Manual smoke check
 
-Use a disposable Git repository with one committed file and no pending changes. Load the Zsh prompt in both terminals (and enable `set -g focus-events on` if using tmux).
+Use a disposable Git repository with one committed file and no pending changes. Load the Zsh prompt in two panes in the same working tree. If using tmux, enable `set -g focus-events on`.
 
-In VS Code, leave one pane idle and switch branches in the other. The idle pane should keep its original time and branch until you focus it or press Enter. For the live refresh checks below, use another terminal or set both `DC_PROMPT_CLOCK_REFRESH=1` and `DC_PROMPT_AUTO_REFRESH=1` in VS Code.
-
-1. Open two panes or windows in the same Git working tree and leave one idle at its prompt, optionally with some text typed. The clock should advance each second without moving the cursor or changing the text.
-2. In the other, run `git switch -c smoke-test`. Within about a second the idle prompt should show `smoke-test` without pressing Enter, with the typed text intact.
-3. Edit a tracked file from the active pane, then focus the idle pane. Its prompt should gain `*`; after `git add` and refocusing, `+`.
-4. Restore the scratch file to its committed contents in both the index and working tree, then focus the idle pane again. Both markers should disappear. Discard the scratch repository when finished.
+1. Type some text in the first pane and leave the cursor in the middle of it.
+2. In the second pane, run `git switch -c smoke-test`. The second prompt should show the new branch immediately. The first should keep its original time and branch while idle.
+3. Focus the first pane. The time and branch should update while the text and cursor stay in place. Clear the line with Ctrl+C.
+4. Edit a tracked file in the second pane, then refocus the first. Its prompt should gain `*`. Stage the file in the second pane and refocus the first to see `+`.
+5. If the terminal does not report focus events, press Enter on an empty line to refresh. Discard the scratch repository when finished.

@@ -241,16 +241,12 @@ shopt -q promptvars && printf OPTION_CHANGED
         self.assertIn("(plain-env)", ANSI.sub("", result.stderr))
         self.assertNotIn("OPTION_CHANGED", result.stdout)
 
-    def test_zsh_preserves_alarm_and_timeout(self):
+    def test_zsh_repeated_source_registers_prompt_once(self):
         if "zsh" not in SHELLS:
             self.skipTest("Zsh unavailable")
         result = self.shell("zsh", '''
-TRAPALRM() { print user-alarm; }
-before=$functions[TRAPALRM]
-TMOUT=123
 source "$REPO_ROOT/zsh/.zsh-prompt"
 source "$REPO_ROOT/zsh/.zsh-prompt"
-[[ $TMOUT == 123 && $functions[TRAPALRM] == "$before" ]] || exit 1
 count=0
 for hook in $precmd_functions; do [[ $hook != build_prompt ]] || (( count += 1 )); done
 [[ $count == 1 ]]
