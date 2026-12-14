@@ -66,24 +66,23 @@ Import [`themes/Custom.terminal`](themes/Custom.terminal) from macOS Terminal's 
 
 | Part | Shown when |
 | --- | --- |
+| `14:05:09` | Zsh updates the time when you submit a command. Bash shows when the prompt was drawn. |
 | `user@host` | Connected over SSH |
 | `main` | Inside a Git repository: the branch, else an exact tag, else a short commit hash |
+| `main~` in gray | Zsh has lost focus or hasn't received a focus report for this prompt. Change markers are hidden. |
 | `+` | Staged changes exist |
 | `*` | Unstaged changes or untracked files exist (ignored files do not count) |
 | `(.venv)` | A Python virtualenv is active |
 
 ### When the prompt refreshes
 
-| Trigger | Zsh | Bash | What is checked |
-| --- | --- | --- | --- |
-| A new prompt is drawn (after each command or Enter) | ✓ | ✓ | Everything, including `+`/`*` |
-| Idle at the prompt, every second | ✓ | – | Nothing: the existing prompt is redrawn so the clock ticks |
-| Idle at the prompt and the branch changes (e.g. `git checkout` in another pane of the same working tree) | ✓ within about 1 second | – | Branch; then a full refresh |
-| The terminal window or pane regains focus | ✓ if the terminal supports focus reporting | – | Everything, including `+`/`*` |
+Zsh initially shows the time the prompt was drawn. When you submit a nonempty command, it updates that line's timestamp in scrollback without checking Git again. For commands entered across continuation prompts, the timestamp records the first Enter.
 
-The repository is never scanned continuously. The clock redraw only re-displays the prompt already built (Git branch, markers and venv as of the last refresh); it runs no Git or other external commands and works outside repositories and regardless of the Git settings. Zsh's idle branch check only re-reads the working tree's small `HEAD` file about once a second using shell builtins; a change triggers a full Git status refresh. File edits, staging and commits made elsewhere that leave that file unchanged update `+`/`*` at the next prompt or on focus-in. The command line and cursor position are preserved when the prompt redraws.
+Each new Zsh prompt starts with a gray Git label such as `main~`. This also covers commands that finish while you're working in another pane. When the terminal reports focus, Zsh checks Git and displays the result in cyan, including any `+` and `*` markers. Losing focus turns the last known label gray and replaces the markers with `~` without running Git. Your typed text and cursor position stay in place.
 
-The clock, idle branch check and focus refresh are active only while editing at the main prompt, not while a command runs or at continuation (`PS2`) and `vared` prompts. None of them uses `TMOUT` or `TRAPALRM`, and existing ZLE widgets and hooks are kept.
+Cyan shows a snapshot from the last focus check. Another process can still change the repository while the pane remains focused. If the terminal never reports focus, the label stays gray. Run `git status` for an explicit check.
+
+Focus reporting pauses during commands, continuation prompts (`PS2`), and `vared`. Bash refreshes Git at each new prompt. Neither shell polls while idle.
 
 ### Performance and safety
 
@@ -153,16 +152,14 @@ Set these before the relevant `source` lines in your startup file. Plain shell v
 | `WELCOME_DISABLE` | unset | Any non-empty value skips the banner. | When the welcome file is sourced |
 | `WELCOME_USER_NAME` | `$USER` | Name used in the greeting. | When the welcome file is sourced |
 | `WELCOME_IMAGES_DIR` | `welcome-images/` next to the shell's welcome file | Directory for custom art and images. | When the welcome file is sourced |
-| `DC_PROMPT_GIT` | on | `0` removes the Git segment and disables the idle branch check and focus refresh (the clock keeps ticking). Use in very large repositories. | Every prompt |
-| `DC_PROMPT_CLOCK_REFRESH` | on | `0` stops Zsh's once-a-second clock redraw; the time then updates only when the prompt is refreshed. | Every prompt |
-| `DC_PROMPT_AUTO_REFRESH` | on | `0` disables Zsh's idle branch check (the clock keeps ticking). | Every prompt |
-| `DC_PROMPT_FOCUS_REFRESH` | on | `0` disables Zsh's focus-in refresh (independent of `DC_PROMPT_AUTO_REFRESH`). | Every prompt |
+| `DC_PROMPT_GIT` | on | `0` removes the Git segment and disables Zsh's focus refresh. | Every prompt |
+| `DC_PROMPT_FOCUS_REFRESH` | on | `0` disables Zsh's focus refresh. The branch updates at each new prompt and stays gray with `~`. | Every prompt |
 
 `DC_SHARED_DIR` overrides where the wrappers look for `shared/`; it is normally derived automatically and does not need to be set.
 
 ## Requirements
 
-- Zsh and/or Bash. Shared code is written to avoid Bash 4-only features, since macOS ships Bash 3.2. Zsh's ticking clock and idle branch check use ZLE hooks and the `zsh/zselect` and `zsh/system` modules; if they cannot be loaded, the prompt still refreshes at each new prompt.
+- Zsh or Bash. Shared code supports macOS Bash 3.2. Zsh uses ZLE hooks for focus reporting.
 - Git 2.18 or newer for the Git segment ([`git status` options used](https://git-scm.com/docs/git-status/2.18.0)). Without Git the segment is omitted.
 - Optional: Python 3 (`venv -f`, banner version, tests), Node.js (banner version), ImageMagick (image art and `img2ascii`), VS Code's `code` command (`mcode`).
 
@@ -170,20 +167,18 @@ Set these before the relevant `source` lines in your startup file. Plain shell v
 
 **Errors about missing `shared/...` files.** Source the wrappers from an intact checkout; don't copy them elsewhere. If you set `DC_SHARED_DIR`, make sure it points to the checkout's `shared/` directory.
 
-**`+`/`*` do not update when switching back to the terminal.**
+**The branch or change markers do not update when switching back to the terminal.**
 
-- The terminal must support focus reporting ([xterm mode 1004](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html); [Ghostty, for example, implements it](https://github.com/ghostty-org/ghostty/blob/main/src/terminal/focus.zig)). If it doesn't, press Enter for a fresh prompt.
+Bash updates at the next prompt. In Zsh, check the following.
+
+- The terminal must support [focus reporting](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-FocusIn_FocusOut). Some terminals report only changes. Switch away and back to confirm focus. Pressing Enter alone refreshes the branch without confirming focus.
 - In tmux, enable focus events with `set -g focus-events on` (see the [tmux wiki](https://github.com/tmux/tmux/wiki/Getting-Started)).
 - Your own key bindings for the focus sequences take precedence. The prompt binds `^[[I` and `^[[O` only in the `emacs`, `viins` and `vicmd` keymaps, and only where they are unbound, and it turns focus reporting on only when the active keymap uses its widgets for both. To enable it in a custom keymap, bind `^[[I` to `_dc_prompt_focus_in` and `^[[O` to `_dc_prompt_focus_out` there.
 - Check that `DC_PROMPT_GIT` and `DC_PROMPT_FOCUS_REFRESH` are not `0`.
 
 **`^[[I` or `^[[O` appears in other programs.** A shell that was killed abruptly may have left focus reporting on. Run `printf '\e[?1004l'` or open a new terminal.
 
-**The branch doesn't update in another pane.** Idle refresh only follows the same working tree; separate Git worktrees have independent branches by design. It also doesn't run while a command is executing, and it is Zsh-only (Bash updates at the next prompt).
-
-**The prompt still behaves like the old timer version.** After updating from the original version that used `TRAPALRM`/`TMOUT`, open a new shell; re-sourcing does not remove timers already loaded in an existing session.
-
-**The clock doesn't tick.** It only ticks in Zsh while idle at the main prompt (not during commands, continuation or `vared` prompts). Check that `DC_PROMPT_CLOCK_REFRESH` is not `0`. Bash shows the time the prompt was drawn.
+**The clock still ticks after updating.** Open a new shell. Existing sessions can retain hooks from an older version even after you source the updated prompt.
 
 **The prompt is slow in a huge repository.** Set `DC_PROMPT_GIT=0`.
 
