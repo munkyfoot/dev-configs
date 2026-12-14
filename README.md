@@ -66,17 +66,23 @@ Import [`themes/Custom.terminal`](themes/Custom.terminal) from macOS Terminal's 
 
 | Part | Shown when |
 | --- | --- |
+| `14:05:09` | Zsh updates the time when you submit a command. Bash shows when the prompt was drawn. |
 | `user@host` | Connected over SSH |
 | `main` | Inside a Git repository: the branch, else an exact tag, else a short commit hash |
+| `main~` in gray | Zsh has lost focus or hasn't received a focus report for this prompt. Change markers are hidden. |
 | `+` | Staged changes exist |
 | `*` | Unstaged changes or untracked files exist (ignored files do not count) |
 | `(.venv)` | A Python virtualenv is active |
 
 ### When the prompt refreshes
 
-Both shells update the time, Git branch, and change markers after each command or when you press Enter. The timestamp shows when the prompt was drawn. The prompt does no periodic work while you type or leave a terminal idle.
+Zsh initially shows the time the prompt was drawn. When you submit a nonempty command, it updates that line's timestamp in scrollback without checking Git again. For commands entered across continuation prompts, the timestamp records the first Enter.
 
-Zsh also refreshes when the terminal regains focus if the terminal supports focus reporting. This picks up branch switches, edits, and staging changes from another pane in the same working tree while preserving the text and cursor position on your command line. Focus reporting is active only at the main prompt. It pauses during commands, continuation prompts (`PS2`), and `vared`.
+Each new Zsh prompt starts with a gray Git label such as `main~`. This also covers commands that finish while you're working in another pane. When the terminal reports focus, Zsh checks Git and displays the result in cyan, including any `+` and `*` markers. Losing focus turns the last known label gray and replaces the markers with `~` without running Git. Your typed text and cursor position stay in place.
+
+Cyan shows a snapshot from the last focus check. Another process can still change the repository while the pane remains focused. If the terminal never reports focus, the label stays gray. Run `git status` for an explicit check.
+
+Focus reporting pauses during commands, continuation prompts (`PS2`), and `vared`. Bash refreshes Git at each new prompt. Neither shell polls while idle.
 
 ### Performance and safety
 
@@ -147,7 +153,7 @@ Set these before the relevant `source` lines in your startup file. Plain shell v
 | `WELCOME_USER_NAME` | `$USER` | Name used in the greeting. | When the welcome file is sourced |
 | `WELCOME_IMAGES_DIR` | `welcome-images/` next to the shell's welcome file | Directory for custom art and images. | When the welcome file is sourced |
 | `DC_PROMPT_GIT` | on | `0` removes the Git segment and disables Zsh's focus refresh. | Every prompt |
-| `DC_PROMPT_FOCUS_REFRESH` | on | `0` disables Zsh's focus refresh. Git still updates at each new prompt. | Every prompt |
+| `DC_PROMPT_FOCUS_REFRESH` | on | `0` disables Zsh's focus refresh. The branch updates at each new prompt and stays gray with `~`. | Every prompt |
 
 `DC_SHARED_DIR` overrides where the wrappers look for `shared/`; it is normally derived automatically and does not need to be set.
 
@@ -165,7 +171,7 @@ Set these before the relevant `source` lines in your startup file. Plain shell v
 
 Bash updates at the next prompt. In Zsh, check the following.
 
-- The terminal must support focus reporting ([xterm mode 1004](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html); [Ghostty, for example, implements it](https://github.com/ghostty-org/ghostty/blob/main/src/terminal/focus.zig)). If it doesn't, press Enter for a fresh prompt.
+- The terminal must support [focus reporting](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-FocusIn_FocusOut). Some terminals report only changes. Switch away and back to confirm focus. Pressing Enter alone refreshes the branch without confirming focus.
 - In tmux, enable focus events with `set -g focus-events on` (see the [tmux wiki](https://github.com/tmux/tmux/wiki/Getting-Started)).
 - Your own key bindings for the focus sequences take precedence. The prompt binds `^[[I` and `^[[O` only in the `emacs`, `viins` and `vicmd` keymaps, and only where they are unbound, and it turns focus reporting on only when the active keymap uses its widgets for both. To enable it in a custom keymap, bind `^[[I` to `_dc_prompt_focus_in` and `^[[O` to `_dc_prompt_focus_out` there.
 - Check that `DC_PROMPT_GIT` and `DC_PROMPT_FOCUS_REFRESH` are not `0`.

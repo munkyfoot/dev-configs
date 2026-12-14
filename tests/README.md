@@ -40,14 +40,14 @@ Install at least one of Bash or Zsh; use both to cover both sets of wrappers. Na
 
 `test_prompt_refresh.py` writes the focus sequences (`ESC[I`, `ESC[O`) directly into a pseudo-terminal and checks the shell's response: when reporting is turned on and off, the redrawn prompt, preserved command line, and how often Git runs. It does not exercise a real terminal emulator, so whether a particular app or tmux actually delivers focus events has to be checked by hand.
 
-The tests verify that an external branch change produces no redraw or Git call while the prompt is idle. They check that focus updates the time and Git information, that commands and Enter refresh the prompt even with focus reporting disabled, and that existing widgets, key bindings, and exit status are preserved.
+The tests verify the submission timestamp, gray Git labels before focus is confirmed, and fresh change markers on focus. They also check that idle time, losing focus, and submitting a command cause no extra Git scans, and that existing widgets, key bindings, and exit status are preserved.
 
 ## Manual smoke check
 
 Use a disposable Git repository with one committed file and no pending changes. Load the Zsh prompt in two panes in the same working tree. If using tmux, enable `set -g focus-events on`.
 
-1. Type some text in the first pane and leave the cursor in the middle of it.
-2. In the second pane, run `git switch -c smoke-test`. The second prompt should show the new branch immediately. The first should keep its original time and branch while idle.
-3. Focus the first pane. The time and branch should update while the text and cursor stay in place. Clear the line with Ctrl+C.
-4. Edit a tracked file in the second pane, then refocus the first. Its prompt should gain `*`. Stage the file in the second pane and refocus the first to see `+`.
-5. If the terminal does not report focus events, press Enter on an empty line to refresh. Discard the scratch repository when finished.
+1. Type `sleep 5` in the first pane, wait a few seconds, then submit it. The command's timestamp should update to the submission time.
+2. Focus the second pane before the command finishes. The new prompt in the first pane should display the branch in gray with `~`.
+3. Run `git switch -c smoke-test` in the second pane. The first should keep its gray label until you refocus it. On focus it should show `smoke-test` in cyan.
+4. Type some text and leave the cursor in the middle. Edit a tracked file in the other pane. The first pane should show `smoke-test~` while unfocused, then `smoke-test*` when refocused, with the text and cursor intact. Stage the file and repeat to check `+`.
+5. Without focus reporting, expect gray labels even after pressing Enter. Discard the scratch repository when finished.

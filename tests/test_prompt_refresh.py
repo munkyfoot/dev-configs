@@ -116,7 +116,7 @@ class PromptRefreshTests(ShellFixture):
         self.init_repo()
         self.instrument_git()
         terminal = self.start_terminal()
-        initial = terminal.expect(" main ")
+        initial = terminal.expect(" main~ ")
         self.git("switch", "-qc", "other")
         (self.work / "tracked").write_text("changed\n")
         before = self.git_log.read_text()
@@ -131,30 +131,108 @@ class PromptRefreshTests(ShellFixture):
         self.assertNotEqual(re.search(timestamp, initial)[0], re.search(timestamp, refreshed)[0])
         calls = self.git_log.read_text()
         self.assertNotIn("rev-parse", calls)
-        self.assertEqual(calls.count(" status "), 2, calls)
+        self.assertEqual(calls.count(" status "), 1, calls)
 
-    def test_command_and_enter_refresh_without_focus_reporting(self):
+    def test_command_and_enter_refresh_branch_without_confirming_focus(self):
         self.init_repo()
         terminal = self.start_terminal(env={"DC_PROMPT_FOCUS_REFRESH": "0"})
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         terminal.send("git switch -qc other\n")
-        terminal.expect(" other ")
-        (self.work / "tracked").write_text("changed\n")
+        terminal.expect(" other~ ")
+        self.git("switch", "-q", "main")
         terminal.send("\n")
-        terminal.expect(" other* ")
+        terminal.expect(" main~ ")
+
+    def test_submit_stamps_command_and_next_prompt_waits_for_fresh_focus(self):
+        self.init_repo()
+        self.instrument_git()
+        terminal = self.start_terminal()
+        terminal.expect(" main~ ")
+        terminal.send("\x1b[I")
+        initial = terminal.expect(" main ")
+        before = self.git_log.read_text()
+        # Block on input so we can inspect the submitted line before the next prompt.
+        terminal.send("read -r answer")
+        terminal.read_for(1.2)
+        terminal.send("\n")
+        submitted = terminal.expect(" main ❯ read -r answer")
+        timestamp = r"\b\d{1,2}:\d{2}:\d{2}\b"
+        self.assertRegex(submitted, timestamp)
+        self.assertNotEqual(re.search(timestamp, initial)[0], re.search(timestamp, submitted)[0])
+        self.assertEqual(self.git_log.read_text(), before)
+
+        # Focus may have been lost while reporting was suspended for the command.
+        (self.work / "tracked").write_text("changed\n")
+        terminal.send("done\n")
+        terminal.expect(" main~ ")
+        self.assertIn("\x1b[38;5;244mmain~", terminal.output)
+        self.assertEqual(self.git_log.read_text().count(" status "), 1)
+        terminal.send("\x1b[I")
+        terminal.expect(" main* ")
+        self.assertIn("\x1b[36mmain*", terminal.output)
+        self.assertEqual(self.git_log.read_text().count(" status "), 2)
+
+    def test_focus_out_keeps_literal_plus_in_branch_and_drops_both_markers(self):
+        self.init_repo()
+        self.git("switch", "-qc", "feature+")
+        (self.work / "tracked").write_text("staged\n")
+        self.git("add", "tracked")
+        (self.work / "tracked").write_text("edited\n")
+        self.instrument_git()
+        terminal = self.start_terminal()
+        terminal.expect(" feature+~ ")
+        terminal.send("\x1b[I")
+        terminal.expect(" feature++* ")
+        before = self.git_log.read_text()
+        terminal.send("\x1b[O")
+        terminal.expect(" feature+~ ")
+        self.assertEqual(self.git_log.read_text(), before)
+
+    def test_focus_redraw_preserves_terminal_prompt_wrappers(self):
+        self.init_repo()
+        terminal = self.start_terminal()
+        terminal.expect(" main~ ")
+        terminal.send('wrap_prompt() { PROMPT="BEGIN${PROMPT}END"; }; '
+                      'add-zsh-hook precmd wrap_prompt\n')
+        terminal.expect(" main~ ❯ END")
+        terminal.send("\x1b[I")
+        self.assertIn("BEGIN", terminal.expect(" main ❯ END"))
+        terminal.send("\x1b[O")
+        self.assertIn("BEGIN", terminal.expect(" main~ ❯ END"))
+
+    def test_detached_head_keeps_tag_without_markers_until_focus(self):
+        self.init_repo()
+        self.git("tag", "v1.0")
+        self.git("checkout", "-q", "--detach")
+        (self.work / "tracked").write_text("edited\n")
+        self.instrument_git()
+        terminal = self.start_terminal()
+        terminal.expect(" v1.0~ ")
+        self.assertNotIn(" status ", self.git_log.read_text())
+        terminal.send("\x1b[I")
+        terminal.expect(" v1.0* ")
+        terminal.send("\x1b[O")
+        terminal.expect(" v1.0~ ")
+        self.git("tag", "-d", "v1.0")
+        short_hash = self.git("rev-parse", "HEAD")[:7]
+        terminal.send("\n")
+        terminal.expect(" " + short_hash + "~ ")
+        self.assertEqual(self.git_log.read_text().count(" status "), 1)
 
     def test_focus_refreshes_external_staged_and_unstaged_changes_without_idle_scans(self):
         self.init_repo()
         self.instrument_git()
         terminal = self.start_terminal()
+        terminal.expect(" main~ ")
+        terminal.send("\x1b[I")
         terminal.expect(" main ")
         terminal.send("printf ac\x02")
         terminal.read_for(0.1)
 
         def focus_and_expect(label):
             before = self.git_log.read_text()
-            terminal.send("\x1b[O")  # Losing focus should do no work.
-            terminal.read_for(0.1)
+            terminal.send("\x1b[O")
+            terminal.expect(" main~ ")
             self.assertEqual(self.git_log.read_text(), before)
             terminal.send("\x1b[I")
             terminal.expect(" " + label + " ")
@@ -171,14 +249,14 @@ class PromptRefreshTests(ShellFixture):
         (self.work / "new").unlink()
         focus_and_expect("main")
         terminal.send("b\x05 > .git/focus-buffer-result\n")
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         self.assertEqual((self.work / ".git" / "focus-buffer-result").read_text(), "abc")
 
     def test_focus_refresh_can_be_disabled(self):
         self.init_repo()
         self.instrument_git()
         terminal = self.start_terminal(env={"DC_PROMPT_FOCUS_REFRESH": "0"})
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         self.assertNotIn("\x1b[?1004h", terminal.output)
         (self.work / "tracked").write_text("changed\n")
         before = self.git_log.read_text()
@@ -200,7 +278,7 @@ class PromptRefreshTests(ShellFixture):
     def test_focus_refresh_works_in_vi_insert_and_command_modes(self):
         self.init_repo()
         terminal = self.start_terminal(setup="bindkey -v")
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         (self.work / "tracked").write_text("changed\n")
         terminal.send("\x1b[I")
         terminal.expect(" main* ")
@@ -212,7 +290,7 @@ class PromptRefreshTests(ShellFixture):
         terminal.send("ib\x1b")
         terminal.read_for(0.5)
         terminal.send("A > .git/vi-result\n")
-        terminal.expect(" main+ ")
+        terminal.expect(" main~ ")
         self.assertEqual((self.work / ".git" / "vi-result").read_text(), "abc")
 
     def test_existing_focus_bindings_survive_repeated_source(self):
@@ -226,9 +304,9 @@ bindkey '^[[I' user_focus_in
 bindkey '^[[O' user_focus_out
 '''
         terminal = self.start_terminal(setup=setup)
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         terminal.send('source "$REPO_ROOT/zsh/.zsh-prompt"\n')
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         self.assertNotIn("\x1b[?1004h", terminal.output)
         before = self.git_log.read_text()
         terminal.send("\x1b[O\x1b[I")
@@ -244,7 +322,7 @@ zle -N user_focus_out
 bindkey -M vicmd '^[[O' user_focus_out
 '''
         terminal = self.start_terminal(setup=setup)
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         self.assertIn("\x1b[?1004h", terminal.output)
         start = len(terminal.output)
         terminal.send("\x1b")
@@ -264,7 +342,7 @@ bindkey -M vicmd '^[[O' user_focus_out
     def test_reporting_stops_for_commands_variable_editors_and_shell_exit(self):
         self.init_repo()
         terminal = self.start_terminal()
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         self.assertIn("\x1b[?1004h", terminal.output)
         start = len(terminal.output)
         terminal.send("value=hello; vared -p 'EDIT> ' value\n")
@@ -274,7 +352,7 @@ bindkey -M vicmd '^[[O' user_focus_out
         self.assertNotIn("\x1b[?1004h", output)
         start = len(terminal.output)
         terminal.send("\n")
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         self.assertIn("\x1b[?1004h", terminal.output[start:])
         start = len(terminal.output)
         terminal.send("exit\n")
@@ -288,9 +366,9 @@ bindkey -M vicmd '^[[O' user_focus_out
         self.git("switch", "-qc", branch)
         self.instrument_git()
         terminal = self.start_terminal(setup="setopt promptsubst")
-        terminal.expect(" " + branch + " ")
+        terminal.expect(" " + branch + "~ ")
         terminal.send('source "$REPO_ROOT/zsh/.zsh-prompt"\n')
-        terminal.expect(" " + branch + " ")
+        terminal.expect(" " + branch + "~ ")
         (self.work / "tracked").write_text("changed\n")
         before = self.git_log.read_text()
         terminal.send("\x1b[I")
@@ -302,7 +380,7 @@ bindkey -M vicmd '^[[O' user_focus_out
     def test_focus_reporting_stops_at_continuation_prompt(self):
         self.init_repo()
         terminal = self.start_terminal(setup="PS2='CONT> '")
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         start = len(terminal.output)
         terminal.send("printf '%s' \\\n")
         terminal.expect("CONT> ")
@@ -310,27 +388,27 @@ bindkey -M vicmd '^[[O' user_focus_out
         self.assertNotIn("\x1b[?1004h", terminal.output[start:])
         start = len(terminal.output)
         terminal.send("ok > .git/continuation-result\n")
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         self.assertIn("\x1b[?1004h", terminal.output[start:])
         self.assertEqual((self.work / ".git" / "continuation-result").read_text(), "ok")
 
     def test_dumb_terminal_does_not_enable_focus_reporting(self):
         self.init_repo()
         terminal = self.start_terminal(env={"TERM": "dumb"})
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         self.assertNotIn("\x1b[?1004h", terminal.output)
 
     def test_focus_refresh_preserves_previous_command_exit_status(self):
         self.init_repo()
         terminal = self.start_terminal()
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         terminal.send("false\n")
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         (self.work / "tracked").write_text("changed\n")
         terminal.send("\x1b[I")
         terminal.expect(" main* ")
         terminal.send('print -r -- "$?" > .git/focus-exit-status\n')
-        terminal.expect(" main* ")
+        terminal.expect(" main~ ")
         self.assertEqual((self.work / ".git" / "focus-exit-status").read_text().strip(), "1")
 
     def test_linked_worktree_and_subdirectory_use_their_own_head(self):
@@ -340,7 +418,7 @@ bindkey -M vicmd '^[[O' user_focus_out
         nested = linked / "nested"
         nested.mkdir()
         terminal = self.start_terminal(directory=nested)
-        terminal.expect(" linked ")
+        terminal.expect(" linked~ ")
         self.git("switch", "-qc", "main-other")
         terminal.send("\x1b[I")
         terminal.expect(" linked ")
@@ -356,11 +434,11 @@ function zle-line-finish() { print user-finish >> "$HOME/.git/user-hooks"; }
 zle -N zle-line-finish
 '''
         terminal = self.start_terminal(setup=setup)
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         terminal.send('source "$REPO_ROOT/zsh/.zsh-prompt"\n')
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         terminal.send(":\n")
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         hooks = (self.work / ".git" / "user-hooks").read_text()
         self.assertIn("user-init", hooks)
         self.assertIn("user-finish", hooks)
@@ -369,10 +447,10 @@ zle -N zle-line-finish
         self.init_repo()
         setup = 'function zle-line-finish() { return 1; }; zle -N zle-line-finish'
         terminal = self.start_terminal(setup=setup)
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         start = len(terminal.output)
         terminal.send(":\n")
-        terminal.expect(" main ")
+        terminal.expect(" main~ ")
         self.assertIn("\x1b[?1004l", terminal.output[start:])
 
 

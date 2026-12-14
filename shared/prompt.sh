@@ -13,6 +13,22 @@ prompt_venv() {
   printf '(%s)' "$name"
 }
 
+# Use the commit ID from status when available. A label-only refresh has no
+# status output, so look up HEAD only if there is no exact tag.
+_dc_prompt_detached_label() {
+  local tag oid="${1:-}"
+  if tag="$(git --no-optional-locks describe --tags --exact-match 2>/dev/null)" &&
+      [[ -n "$tag" && "$tag" != "(detached)" ]]; then
+    printf '%s' "$tag"
+    return
+  fi
+  if [[ -z "$oid" ]]; then
+    oid="$(git --no-optional-locks rev-parse --verify HEAD 2>/dev/null)" || return
+  fi
+  [[ "$oid" != "(initial)" ]] || return 1
+  printf '%s' "${oid:0:7}"
+}
+
 # Prints the current git branch or tag; appends "+" for staged and "*" for unstaged/untracked changes.
 # Set DC_PROMPT_GIT=0 to skip git entirely (e.g. for very large repositories).
 prompt_git() {
@@ -44,12 +60,9 @@ prompt_git() {
   [[ "$status_out" =~ $dirty_pattern ]] && dirty="*"
 
   if [[ -z "$branch" || "$branch" == "(detached)" ]]; then
-    branch="$(git --no-optional-locks describe --tags --exact-match 2>/dev/null)"
-  fi
-  if [[ -z "$branch" || "$branch" == "(detached)" ]]; then
-    [[ -n "$oid" && "$oid" != "(initial)" ]] || return
-    branch="${oid:0:7}"
+    branch="$(_dc_prompt_detached_label "$oid")" || return
   fi
 
-  printf '%s' "${branch//[[:cntrl:]]/}${staged}${dirty}"
+  # Zsh requests a tab between label and markers. A branch may itself end in "+".
+  printf '%s%s%s%s' "${branch//[[:cntrl:]]/}" "${1:-}" "$staged" "$dirty"
 }
